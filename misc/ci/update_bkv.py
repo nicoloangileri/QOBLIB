@@ -152,6 +152,19 @@ def _find_submission_solution(problem_dir: Path, source_dir: str, instance: str)
     return numbered[0] if numbered else None
 
 
+def _submitted_name(problem_id: str, inst: str, sub: dict) -> str:
+    """Name under which a submission files its solution for ``inst``.
+
+    Portfolio (06) records are keyed by the canonical name (``a010_t10_orig_b004_l1e-04``),
+    while a submission may be spelled like the repository files
+    (``po_a010_t10_orig_b004_l1e-4``). The solution sits beside the summary CSV under the
+    same stem, so take the spelling from there.
+    """
+    if problem_id != "06":
+        return inst
+    return Path(sub["_source_file"]).name.removesuffix("_summary.csv")
+
+
 def _solution_suffix(path: Path, instance: str) -> str:
     """Return the extension chain to preserve, e.g. '.sol', '.gph.xz'."""
     name = path.name
@@ -223,7 +236,8 @@ def compute_records(problem_dir: Path, minimize: bool, feasibility: bool = False
             if val is None or not _is_feasible(sub):
                 continue
             src_dir = sub.get("_source_dir", "")
-            sol_path = _find_submission_solution(problem_dir, src_dir, inst)
+            sol_path = _find_submission_solution(
+                problem_dir, src_dir, _submitted_name(problem_id, inst, sub))
             if sol_path is None:
                 continue
             # Best-known eligibility gate: for problems whose objective only makes
@@ -295,6 +309,15 @@ def compute_records(problem_dir: Path, minimize: bool, feasibility: bool = False
     return records
 
 
+def _portfolio_file_name(inst: str) -> str:
+    """Filename stem of a portfolio reference solution, given its canonical key.
+
+    ``a010_t10_orig_b004_l1e-04`` is filed as ``po_a010_t10_orig_b004_l1e-4``: with the
+    ``po_`` prefix and no leading zero in the λ exponent.
+    """
+    return "po_" + re.sub(r"(_l\de-)0(\d)$", r"\1\2", inst)
+
+
 def _portfolio_inst_dir(solutions_dir: Path, inst: str) -> Path:
     """For 06-portfolio, derive the per-instance subdirectory from the sub-instance key.
 
@@ -335,13 +358,16 @@ def apply_file_copies(
         marker = "opt" if rec["status"] == "optimal" else "bst"
         suffix = _solution_suffix(src, inst)
 
-        # 06-portfolio: place the file in its per-instance subdirectory.
+        # 06-portfolio: place the file in its per-instance subdirectory, under the
+        # spelling used there, so that it replaces the current reference file.
         if problem_id == "06":
-            inst_dir = _portfolio_inst_dir(solutions_dir, inst)
+            name = _portfolio_file_name(inst)
+            inst_dir = _portfolio_inst_dir(solutions_dir, name)
         else:
+            name = inst
             inst_dir = solutions_dir
 
-        target = inst_dir / f"{inst}.{marker}{suffix}"
+        target = inst_dir / f"{name}.{marker}{suffix}"
 
         pv = rec.get("prev_value")
         pvs = "none" if pv is None else _fmt_value(pv)
@@ -352,11 +378,11 @@ def apply_file_copies(
         if do_write:
             inst_dir.mkdir(parents=True, exist_ok=True)
             # Remove any stale status-marked files for this instance to avoid duplicates.
-            for stale in inst_dir.glob(f"{inst}.opt.*"):
+            for stale in inst_dir.glob(f"{name}.opt.*"):
                 stale.unlink()
-            for stale in inst_dir.glob(f"{inst}.bst.*"):
+            for stale in inst_dir.glob(f"{name}.bst.*"):
                 stale.unlink()
-            for stale in inst_dir.glob(f"{inst}.solved.*"):
+            for stale in inst_dir.glob(f"{name}.solved.*"):
                 stale.unlink()
             shutil.copyfile(src, target)
 

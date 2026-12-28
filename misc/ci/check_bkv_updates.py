@@ -25,6 +25,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from site_builder import config
 from site_builder.solutions import load_reference_map
+from site_builder.submissions import _needs_portfolio_qubo_negation
+from site_builder.text import normalize_portfolio_lambda
 
 ROOT_RE = re.compile(r"^([0-9]{2}-[^/]+/submissions/[^/]+)/")
 SOLUTIONS_RE = re.compile(r"^([0-9]{2}-[^/]+)/solutions/")
@@ -147,6 +149,9 @@ def main(argv: list[str] | None = None) -> int:
             instance = (row.get("Problem") or "").strip()
             if not instance:
                 continue
+            # Portfolio reference values are keyed by the canonical instance name.
+            if problem_id == "06":
+                instance = normalize_portfolio_lambda(instance.removeprefix("po_"))
 
             ref_entry = ref_map.get(instance) or {}
             ref_value = ref_entry.get("value")
@@ -156,6 +161,9 @@ def main(argv: list[str] | None = None) -> int:
             sub_value = _parse_float(row.get("Best Objective Value"))
             if sub_value is None or not _is_feasible_row(row):
                 continue
+            # Compare in the sign convention update_bkv.py will use on merge.
+            if _needs_portfolio_qubo_negation(problem_id, row.get("Modeling Approach") or ""):
+                sub_value = -sub_value
 
             better = sub_value < float(ref_value) if minimize else sub_value > float(ref_value)
             if better:
